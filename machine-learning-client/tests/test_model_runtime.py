@@ -40,3 +40,18 @@ def test_real_model_rejects_blank_image(mode):
         "move": None,
         "confidence": None,
     }
+
+
+def test_real_model_recognizer_reuse():
+    """Verify repeated inference using one recognizer."""
+    images = [
+        make_blank_jpeg("RGB", (128, 128)),
+        make_blank_jpeg("L", (320, 240)),
+        make_blank_jpeg("CMYK", (640, 480)),
+        make_blank_jpeg("RGB", (128, 128)),
+    ]
+
+    with create_recognizer() as recognizer:
+        results = [recognize_gesture(image, recognizer) for image in images]
+
+    assert results == [{"move": None, "confidence": None} for _ in images]
