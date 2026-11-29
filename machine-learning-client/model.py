@@ -11,6 +11,8 @@ from PIL import Image, UnidentifiedImageError
 MODEL_PATH = Path(__file__).resolve().parent / "models" / "gesture_recognizer.task"
 
 CONFIDENCE_THRESHOLD = 0.70
+MAX_IMAGE_SIZE = 1024 * 1024
+MAX_IMAGE_PIXELS = 4_000_000
 
 GESTURE_MAP = {
     "Closed_Fist": "rock",
@@ -34,9 +36,17 @@ def create_recognizer():
 
 def recognize_gesture(image_bytes, recognizer):
     """Recognize a valid rock, paper or scissors gesture from JPEG bytes."""
+
+    if (
+        not isinstance(image_bytes, (bytes, bytearray))
+        or not image_bytes
+        or len(image_bytes) > MAX_IMAGE_SIZE
+    ):
+        return {"move": None, "confidence": None}
+
     try:
         with Image.open(BytesIO(image_bytes)) as image:
-            if image.format != "JPEG":
+            if image.format != "JPEG" or image.width * image.height > MAX_IMAGE_PIXELS:
                 return {"move": None, "confidence": None}
 
             rgb_image = image.convert("RGB")
@@ -56,10 +66,7 @@ def recognize_gesture(image_bytes, recognizer):
 
     result = recognizer.recognize(mp_image)
 
-    if len(result.hand_landmarks) != 1 or not result.gestures:
-        return {"move": None, "confidence": None}
-
-    if not result.gestures[0]:
+    if len(result.hand_landmarks) != 1 or not result.gestures or not result.gestures[0]:
         return {"move": None, "confidence": None}
 
     gesture = max(

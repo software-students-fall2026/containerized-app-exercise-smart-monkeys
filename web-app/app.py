@@ -20,15 +20,19 @@ from web_db import (
 app = Flask(__name__)
 
 MAX_IMAGE_SIZE = 1024 * 1024
+MAX_IMAGE_PIXELS = 4_000_000
 
 app.config["MAX_CONTENT_LENGTH"] = MAX_IMAGE_SIZE + 64 * 1024
 
 
 def is_valid_jpeg(image_data):
-    """Verify that image data contains a valid JPEG image."""
+    """Verify JPEG format and decoded image dimensions."""
     try:
         with Image.open(BytesIO(image_data)) as uploaded_image:
-            if uploaded_image.format != "JPEG":
+            if (
+                uploaded_image.format != "JPEG"
+                or uploaded_image.width * uploaded_image.height > MAX_IMAGE_PIXELS
+            ):
                 return False
 
             uploaded_image.load()
