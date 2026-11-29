@@ -36,3 +36,24 @@ def test_real_valid_gesture(recognizer, expected_move):
     assert result["move"] == expected_move
     assert isinstance(result["confidence"], float)
     assert CONFIDENCE_THRESHOLD <= result["confidence"] <= 1.0
+
+
+@pytest.mark.parametrize(
+    "filename",
+    ["invalid.jpg", "nohand.jpg", "twohands.jpg"],
+    ids=["unsupported-gesture", "no-hand", "multiple-hands"],
+)
+def test_real_invalid_gesture(recognizer, filename):
+    """Verify rejection of photographs without one valid gesture."""
+    image_path = FIXTURES_DIR / filename
+
+    result = recognize_gesture(
+        image_path.read_bytes(),
+        recognizer,
+    )
+
+    assert result["move"] is None
+
+    confidence = result["confidence"]
+
+    assert confidence is None or 0.0 <= confidence <= 1.0
