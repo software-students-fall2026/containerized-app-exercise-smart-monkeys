@@ -37,18 +37,16 @@ def create_recognizer():
 def recognize_gesture(image_bytes, recognizer):
     """Recognize a valid rock, paper or scissors gesture from JPEG bytes."""
 
-    if not isinstance(image_bytes, (bytes, bytearray)):
-        return {"move": None, "confidence": None}
-
-    if not image_bytes or len(image_bytes) > MAX_IMAGE_SIZE:
+    if (
+        not isinstance(image_bytes, (bytes, bytearray))
+        or not image_bytes
+        or len(image_bytes) > MAX_IMAGE_SIZE
+    ):
         return {"move": None, "confidence": None}
 
     try:
         with Image.open(BytesIO(image_bytes)) as image:
-            if image.format != "JPEG":
-                return {"move": None, "confidence": None}
-
-            if image.width * image.height > MAX_IMAGE_PIXELS:
+            if image.format != "JPEG" or image.width * image.height > MAX_IMAGE_PIXELS:
                 return {"move": None, "confidence": None}
 
             rgb_image = image.convert("RGB")
@@ -68,10 +66,7 @@ def recognize_gesture(image_bytes, recognizer):
 
     result = recognizer.recognize(mp_image)
 
-    if len(result.hand_landmarks) != 1 or not result.gestures:
-        return {"move": None, "confidence": None}
-
-    if not result.gestures[0]:
+    if len(result.hand_landmarks) != 1 or not result.gestures or not result.gestures[0]:
         return {"move": None, "confidence": None}
 
     gesture = max(
