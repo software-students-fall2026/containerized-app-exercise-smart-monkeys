@@ -22,6 +22,11 @@ jobs:
           docker compose config --quiet
           docker compose up --build --wait --wait-timeout 180
           curl --fail --silent --show-error http://127.0.0.1:18080/health
+      - name: Verify unprivileged application containers
+        run: |
+          for service in web-app machine-learning-client; do
+            docker compose exec -T "$service" python -c "import os; assert os.getuid() == 10001"
+          done
       - name: Verify real recognition and public results
         run: |
           docker compose cp integration/. web-app:/tmp/checks
