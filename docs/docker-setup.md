@@ -1,7 +1,7 @@
 # Flask container setup
 
 This step packages the merged Flask backend and checks it against MongoDB.
-Compose starts the web and database services; the ML worker will be added later.
+Compose starts Flask, MongoDB and the ML worker (`python -m worker`) together.
 
 ## Image and configuration
 
@@ -23,7 +23,7 @@ With Docker running, copy `.env.example` to `.env` once, keeping existing settin
 Set `WEB_PORT` if 5000 is busy; `MONGO_DB` sets the database name.
 
 ```bash
-docker compose up --build --wait --wait-timeout 120
+docker compose up --build --wait --wait-timeout 180
 docker compose down
 ```
 
@@ -32,7 +32,7 @@ Check `http://localhost:5000/health` (or your chosen port). MongoDB has no host 
 reuse the volume. Stop old manual containers first; their volume is not migrated.
 CI also writes a uniquely identified test record, removes and recreates the containers
 without deleting the volume, then verifies and removes that record. A missing or
-changed record fails the check. This tests volume persistence, not ML processing.
+changed record fails the check. The full-stack CI also tests real recognition and result persistence.
 The final CI cleanup deletes the disposable test volume even after a failure;
 it does not affect your local database.
 
@@ -94,3 +94,44 @@ docker run --rm -e COVERAGE_FILE=/tmp/.coverage monkeymoves-web:dev \
 
 A green hosted web CI run and teammate review are required before merging.
 Local Python tests alone do not establish that a Docker image builds and runs.
+
+## Three-container integration (#15)
+
+The worker and game rules come from Biniam/Rayyan's merged implementations.
+`/health` and the worker health check verify database connectivity; the integration
+check verifies actual inference. Run against a disposable database with no other
+rounds. It tests a public scissors JPEG and a blank image, then checks result
+polling, history, statistics and removal of stored image bytes.
+
+```bash
+export COMPOSE_PROJECT_NAME=monkeymoves-check WEB_PORT=18080 MONGO_DB=monkeymoves_check
+curl -fL --max-time 30 -o /tmp/victory.jpg https://storage.googleapis.com/mediapipe-tasks/gesture_recognizer/victory.jpg
+```
+
+Verify SHA-256 `6ac265f3ace6a6c4ac4a9079b63fcce4ab6517272afb1e430857f55ef324fde6`
+using `shasum -a 256 /tmp/victory.jpg` (macOS) or `sha256sum` (Linux), then:
+
+```bash
+docker compose up --build --wait --wait-timeout 180
+docker compose cp integration/. web-app:/tmp/checks
+docker compose cp /tmp/victory.jpg web-app:/tmp/victory.jpg
+docker compose exec -T web-app python /tmp/checks/game_smoke_test.py run --image /tmp/victory.jpg
+docker compose cp web-app:/tmp/game-results.json /tmp/game-results.json
+docker compose down
+docker compose up --wait --wait-timeout 180
+docker compose cp integration/. web-app:/tmp/checks
+docker compose cp /tmp/game-results.json web-app:/tmp/game-results.json
+docker compose exec -T web-app python /tmp/checks/game_smoke_test.py verify
+docker compose down --volumes
+unset COMPOSE_PROJECT_NAME WEB_PORT MONGO_DB
+```
+
+The snapshot stays outside the containers so exact saved results can be compared
+after recreation. The verification removes only its test rounds. CI repeats this
+flow, includes timeout/error regression checks, and always removes its test volume.
+The independent web/ML workflows enforce 80% coverage; the ML test command is
+explicit because the image now starts a persistent worker by default (#10).
+UI integration remains with its owner. If a worker is interrupted after claiming,
+stop it before resetting affected `processing` records that still contain images
+to `pending`; completed records must not be reset. Automatic lease recovery is
+not implemented by the current worker.
