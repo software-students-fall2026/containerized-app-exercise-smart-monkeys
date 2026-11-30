@@ -15,13 +15,14 @@
     <main>
         <header>
             <h1>🐒 MonkeyMoves</h1>
-            <p>Play Rock, Paper, Scissors using your webcam!</p>
+            <p>Challenge the computer with your hand gestures!</p>
         </header>
 
+        <!-- Webcam and gesture capture -->
         <section class="camera-section">
-            <h2>Your Camera</h2>
+            <h2>Play Rock, Paper, Scissors</h2>
 
-            <p id="camera-status" role="status">
+            <p id="camera-status" role="status" aria-live="polite">
                 Camera is not started.
             </p>
 
@@ -59,6 +60,73 @@
                 hidden>
 
             <canvas id="capture-canvas" hidden></canvas>
+        </section>
+
+        <!-- Latest round -->
+        <section class="dashboard" aria-label="Game dashboard">
+            <div class="dashboard-panel">
+                <h2>🏆 Latest Round</h2>
+
+                <p id="round-message" role="status" aria-live="polite">
+                    No round played yet.
+                </p>
+
+                <div class="moves">
+                    <div class="move-card">
+                        <span>Your Move</span>
+                        <strong id="player-move">—</strong>
+                    </div>
+
+                    <div class="versus">VS</div>
+
+                    <div class="move-card">
+                        <span>Computer Move</span>
+                        <strong id="computer-move">—</strong>
+                    </div>
+                </div>
+
+                <div id="round-outcome" class="outcome">
+                    Waiting for a game
+                </div>
+
+                <p id="confidence">AI Confidence: —</p>
+            </div>
+
+            <!-- Scoreboard -->
+            <div class="dashboard-panel">
+                <h2>📊 Scoreboard</h2>
+
+                <div class="score-grid">
+                    <div class="score-item">
+                        <strong id="stat-wins">—</strong>
+                        <span>Wins</span>
+                    </div>
+
+                    <div class="score-item">
+                        <strong id="stat-losses">—</strong>
+                        <span>Losses</span>
+                    </div>
+
+                    <div class="score-item">
+                        <strong id="stat-draws">—</strong>
+                        <span>Draws</span>
+                    </div>
+
+                    <div class="score-item">
+                        <strong id="stat-total">—</strong>
+                        <span>Total</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Game history -->
+            <div class="dashboard-panel history-panel">
+                <h2>📜 Game History</h2>
+
+                <ul id="round-history" class="history-list">
+                    <li>No rounds played yet.</li>
+                </ul>
+            </div>
         </section>
     </main>
 </body>
