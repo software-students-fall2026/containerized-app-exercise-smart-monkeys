@@ -5,9 +5,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
+from mediapipe.tasks.python import vision
 from PIL import Image
 
-from model import create_recognizer, recognize_gesture
+from model import MODEL_PATH, create_recognizer, recognize_gesture
 
 
 def make_image_bytes(image_format="JPEG"):
@@ -41,11 +42,18 @@ def make_category(name, score):
 
 
 def test_create_recognizer():
-    """Verify that the recognizer is initialized correctly."""
+    """Verify recognizer initialization and configuration."""
     with patch("model.vision.GestureRecognizer.create_from_options") as factory:
         result = create_recognizer()
 
         factory.assert_called_once()
+        options = factory.call_args.args[0]
+
+        assert options.base_options.model_asset_path == str(MODEL_PATH)
+        assert options.running_mode == vision.RunningMode.IMAGE
+        assert options.num_hands == 2
+        assert options.min_hand_detection_confidence == pytest.approx(0.3)
+        assert options.min_hand_presence_confidence == pytest.approx(0.3)
         assert result is factory.return_value
 
 
@@ -57,7 +65,9 @@ def test_create_recognizer():
         ("Victory", 0.95, "scissors"),
         ("Thumb_Up", 0.95, None),
         ("Victory", 0.40, None),
+        ("Closed_Fist", 0.6999, None),
         ("Closed_Fist", 0.70, "rock"),
+        ("Closed_Fist", 0.7001, "rock"),
     ],
     ids=[
         "rock",
@@ -65,7 +75,9 @@ def test_create_recognizer():
         "scissors",
         "unsupported",
         "low-confidence",
-        "confidence-boundary",
+        "below-threshold",
+        "at-threshold",
+        "above-threshold",
     ],
 )
 def test_gesture_mapping(category, confidence, expected_move):
