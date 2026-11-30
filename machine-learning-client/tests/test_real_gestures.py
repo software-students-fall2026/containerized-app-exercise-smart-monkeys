@@ -6,6 +6,7 @@ import pytest
 
 from model import (
     CONFIDENCE_THRESHOLD,
+    PAPER_CONFIDENCE_THRESHOLD,
     create_recognizer,
     recognize_gesture,
 )
@@ -35,7 +36,11 @@ def test_real_valid_gesture(recognizer, expected_move):
 
     assert result["move"] == expected_move
     assert isinstance(result["confidence"], float)
-    assert CONFIDENCE_THRESHOLD <= result["confidence"] <= 1.0
+    threshold = (
+        PAPER_CONFIDENCE_THRESHOLD if expected_move == "paper" else CONFIDENCE_THRESHOLD
+    )
+
+    assert threshold <= result["confidence"] <= 1.0
 
 
 @pytest.mark.parametrize(
