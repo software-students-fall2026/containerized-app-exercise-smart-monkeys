@@ -12,6 +12,7 @@ from ml_db import (
     complete_round,
     invalidate_round,
     fail_round,
+    recover_interrupted_rounds,
 )
 from model import create_recognizer, recognize_gesture
 
@@ -59,8 +60,21 @@ def process_round(game_round, recognizer):
 
 def run_worker(round_processor):
     """Continuously claim and process pending game rounds."""
+    recovery_required = True
+
     while True:
         try:
+            if recovery_required:
+                recovered_count = recover_interrupted_rounds()
+
+                if recovered_count:
+                    LOGGER.info(
+                        "Recovered %s interrupted rounds",
+                        recovered_count,
+                    )
+
+                recovery_required = False
+
             game_round = claim_next_round()
 
             if game_round is None:
@@ -70,6 +84,7 @@ def run_worker(round_processor):
             round_processor(game_round)
 
         except PyMongoError:
+            recovery_required = True
             LOGGER.exception("Database operation failed")
             time.sleep(ERROR_RETRY_INTERVAL)
 
