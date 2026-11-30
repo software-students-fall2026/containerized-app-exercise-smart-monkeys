@@ -1,6 +1,6 @@
 """Unit tests for the background game round worker."""
 
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 import pytest
 from pymongo.errors import ConnectionFailure
@@ -19,7 +19,12 @@ def test_worker_processes_pending_round():
     game_round = {"_id": "round-1", "status": "processing"}
     processor = Mock()
 
-    with patch("worker.claim_next_round") as mock_claim:
+    with (
+        patch("worker.claim_next_round") as mock_claim,
+        patch("worker.recover_interrupted_rounds") as mock_recover,
+    ):
+        mock_recover.return_value = 0
+
         mock_claim.side_effect = [
             game_round,
             KeyboardInterrupt(),
@@ -30,6 +35,7 @@ def test_worker_processes_pending_round():
 
         processor.assert_called_once_with(game_round)
         assert mock_claim.call_count == 2
+        mock_recover.assert_called_once_with()
 
 
 def test_worker_waits_when_queue_is_empty():
@@ -39,7 +45,9 @@ def test_worker_waits_when_queue_is_empty():
     with (
         patch("worker.claim_next_round") as mock_claim,
         patch("worker.time.sleep") as mock_sleep,
+        patch("worker.recover_interrupted_rounds") as mock_recover,
     ):
+        mock_recover.return_value = 0
         mock_claim.side_effect = [None, KeyboardInterrupt()]
 
         with pytest.raises(KeyboardInterrupt):
@@ -47,6 +55,7 @@ def test_worker_waits_when_queue_is_empty():
 
         mock_sleep.assert_called_once_with(POLL_INTERVAL)
         processor.assert_not_called()
+        mock_recover.assert_called_once_with()
 
 
 def test_worker_recovers_from_database_failure():
@@ -58,7 +67,10 @@ def test_worker_recovers_from_database_failure():
         patch("worker.claim_next_round") as mock_claim,
         patch("worker.time.sleep") as mock_sleep,
         patch("worker.LOGGER") as mock_logger,
+        patch("worker.recover_interrupted_rounds") as mock_recover,
     ):
+        mock_recover.return_value = 0
+
         mock_claim.side_effect = [
             ConnectionFailure("Database unavailable"),
             game_round,
@@ -72,6 +84,7 @@ def test_worker_recovers_from_database_failure():
         mock_logger.exception.assert_called_once()
         processor.assert_called_once_with(game_round)
         assert mock_claim.call_count == 3
+        assert mock_recover.call_count == 2
 
 
 def test_worker_handles_database_failure_during_processing():
@@ -83,7 +96,10 @@ def test_worker_handles_database_failure_during_processing():
         patch("worker.claim_next_round") as mock_claim,
         patch("worker.time.sleep") as mock_sleep,
         patch("worker.LOGGER") as mock_logger,
+        patch("worker.recover_interrupted_rounds") as mock_recover,
     ):
+        mock_recover.return_value = 0
+
         mock_claim.side_effect = [
             game_round,
             KeyboardInterrupt(),
@@ -95,6 +111,7 @@ def test_worker_handles_database_failure_during_processing():
         processor.assert_called_once_with(game_round)
         mock_sleep.assert_called_once_with(ERROR_RETRY_INTERVAL)
         mock_logger.exception.assert_called_once()
+        assert mock_recover.call_count == 2
 
 
 def test_process_round_success():
@@ -308,3 +325,116 @@ def test_main_releases_recognizer_on_interrupt():
 
         context_manager.__enter__.assert_called_once()
         context_manager.__exit__.assert_called_once()
+
+
+def test_worker_recovers_interrupted_rounds_on_startup():
+    """Verify that recovery occurs before claiming rounds."""
+    processor = Mock()
+
+    with (
+        patch("worker.recover_interrupted_rounds") as mock_recover,
+        patch("worker.claim_next_round") as mock_claim,
+        patch("worker.LOGGER") as mock_logger,
+    ):
+        mock_recover.return_value = 2
+        mock_claim.side_effect = KeyboardInterrupt()
+
+        operations = Mock()
+        operations.attach_mock(mock_recover, "recover")
+        operations.attach_mock(mock_claim, "claim")
+
+        with pytest.raises(KeyboardInterrupt):
+            run_worker(processor)
+
+        assert operations.mock_calls == [
+            call.recover(),
+            call.claim(),
+        ]
+
+        mock_logger.info.assert_called_once_with("Recovered %s interrupted rounds", 2)
+        processor.assert_not_called()
+
+
+def test_worker_retries_failed_recovery():
+    """Verify that failed recovery is retried before claiming rounds."""
+    processor = Mock()
+
+    with (
+        patch("worker.recover_interrupted_rounds") as mock_recover,
+        patch("worker.claim_next_round") as mock_claim,
+        patch("worker.time.sleep") as mock_sleep,
+        patch("worker.LOGGER") as mock_logger,
+    ):
+        mock_recover.side_effect = [
+            ConnectionFailure("Database unavailable"),
+            2,
+        ]
+        mock_claim.side_effect = KeyboardInterrupt()
+
+        operations = Mock()
+        operations.attach_mock(mock_recover, "recover")
+        operations.attach_mock(mock_sleep, "sleep")
+        operations.attach_mock(mock_claim, "claim")
+
+        with pytest.raises(KeyboardInterrupt):
+            run_worker(processor)
+
+        assert operations.mock_calls == [
+            call.recover(),
+            call.sleep(ERROR_RETRY_INTERVAL),
+            call.recover(),
+            call.claim(),
+        ]
+
+        mock_logger.exception.assert_called_once()
+        mock_logger.info.assert_called_once_with("Recovered %s interrupted rounds", 2)
+        processor.assert_not_called()
+
+
+def test_worker_reprocesses_interrupted_round():
+    """Verify that a recovered round can be processed again."""
+    game_round = {"_id": "round-1", "status": "processing"}
+
+    processor = Mock(
+        side_effect=[
+            ConnectionFailure("Update failed"),
+            None,
+        ]
+    )
+
+    with (
+        patch("worker.recover_interrupted_rounds") as mock_recover,
+        patch("worker.claim_next_round") as mock_claim,
+        patch("worker.time.sleep") as mock_sleep,
+        patch("worker.LOGGER") as mock_logger,
+    ):
+        mock_recover.side_effect = [0, 1]
+
+        mock_claim.side_effect = [
+            game_round,
+            game_round,
+            KeyboardInterrupt(),
+        ]
+
+        operations = Mock()
+        operations.attach_mock(mock_recover, "recover")
+        operations.attach_mock(mock_claim, "claim")
+        operations.attach_mock(processor, "process")
+        operations.attach_mock(mock_sleep, "sleep")
+
+        with pytest.raises(KeyboardInterrupt):
+            run_worker(processor)
+
+        assert operations.mock_calls == [
+            call.recover(),
+            call.claim(),
+            call.process(game_round),
+            call.sleep(ERROR_RETRY_INTERVAL),
+            call.recover(),
+            call.claim(),
+            call.process(game_round),
+            call.claim(),
+        ]
+
+        mock_logger.exception.assert_called_once()
+        mock_logger.info.assert_called_once_with("Recovered %s interrupted rounds", 1)

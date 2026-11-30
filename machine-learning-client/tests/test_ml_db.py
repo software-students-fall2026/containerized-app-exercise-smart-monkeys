@@ -14,6 +14,7 @@ from ml_db import (
     complete_round,
     invalidate_round,
     fail_round,
+    recover_interrupted_rounds,
 )
 
 
@@ -212,3 +213,41 @@ def test_unsuccessful_round_database_failure(finish_round):
 
         with pytest.raises(ConnectionFailure):
             finish_round("round-1", "Test error")
+
+
+def test_recover_interrupted_rounds_success():
+    """Verify that interrupted rounds are returned to pending."""
+    with patch("ml_db.get_collection") as mock_get_collection:
+        collection = mock_get_collection.return_value
+        collection.update_many.return_value.modified_count = 2
+
+        assert recover_interrupted_rounds() == 2
+
+        collection.update_many.assert_called_once_with(
+            {"status": "processing"},
+            {"$set": {"status": "pending"}},
+        )
+
+
+def test_recover_interrupted_rounds_no_match():
+    """Verify behavior when no processing rounds exist."""
+    with patch("ml_db.get_collection") as mock_get_collection:
+        collection = mock_get_collection.return_value
+        collection.update_many.return_value.modified_count = 0
+
+        assert recover_interrupted_rounds() == 0
+
+        collection.update_many.assert_called_once_with(
+            {"status": "processing"},
+            {"$set": {"status": "pending"}},
+        )
+
+
+def test_recover_interrupted_rounds_database_failure():
+    """Verify that recovery database failures propagate to the worker."""
+    with patch("ml_db.get_collection") as mock_get_collection:
+        collection = mock_get_collection.return_value
+        collection.update_many.side_effect = ConnectionFailure("MongoDB is unavailable")
+
+        with pytest.raises(ConnectionFailure):
+            recover_interrupted_rounds()

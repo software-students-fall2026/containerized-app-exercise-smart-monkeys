@@ -86,3 +86,13 @@ def invalidate_round(round_id, error):
 def fail_round(round_id, error):
     """Mark a round as failed due to an unexpected processing error."""
     return _finish_unsuccessful_round(round_id, "failed", error)
+
+
+def recover_interrupted_rounds():
+    """Return interrupted processing rounds to pending."""
+    result = get_collection().update_many(
+        {"status": "processing"},
+        {"$set": {"status": "pending"}},
+    )
+
+    return result.modified_count
