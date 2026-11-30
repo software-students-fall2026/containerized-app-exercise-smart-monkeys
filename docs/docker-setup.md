@@ -131,7 +131,39 @@ after recreation. The verification removes only its test rounds. CI repeats this
 flow, includes timeout/error regression checks, and always removes its test volume.
 The independent web/ML workflows enforce 80% coverage; the ML test command is
 explicit because the image now starts a persistent worker by default (#10).
-UI integration remains with its owner. If a worker is interrupted after claiming,
-stop it before resetting affected `processing` records that still contain images
-to `pending`; completed records must not be reset. Automatic lease recovery is
-not implemented by the current worker.
+
+UI integration remains with its owner.
+
+## Interrupted round recovery (#13)
+
+The ML worker automatically recovers interrupted game rounds on startup and
+after a database operation fails. Recovery resets rounds with a `processing`
+status to `pending`, preserving their original image data and creation
+timestamps.
+
+When a database operation fails, the worker waits five seconds before
+retrying. Recovery must succeed before the worker claims another pending
+round. Recovered rounds are processed again using the existing oldest-first
+claiming mechanism.
+
+Recovery does not modify pending, completed, invalid or failed rounds.
+Image data is removed when a round reaches a terminal status.
+
+Repeated recovery operations are idempotent: once interrupted rounds have
+been reset to pending, subsequent recovery operations do not modify them
+unless they have been claimed again.
+
+### Recovery limitations
+
+- Recovery assumes a single active ML worker. Do not run multiple worker
+  instances against the same database.
+- Lease-based recovery and worker ownership tracking are not implemented.
+- An interrupted round may be processed more than once, and its randomly
+  selected computer move may change if the previous result was not saved.
+- Recovery does not detect a worker that hangs without raising an exception
+  or restarting.
+
+Recovery behavior is covered by unit tests for startup recovery, database
+failures, retry ordering and interrupted round reprocessing. Local integration
+testing also verified recovery using real MongoDB documents and a simulated
+database exception.
