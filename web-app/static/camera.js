@@ -4,9 +4,28 @@ const cameraStatus = document.getElementById("camera-status");
 
 const startButton = document.getElementById("start-camera");
 const captureButton = document.getElementById("capture-btn");
+const submitButton = document.getElementById("submit-gesture");
 const stopButton = document.getElementById("stop-camera");
 
+const canvas = document.getElementById("capture-canvas");
+const capturedImage = document.getElementById("captured-image");
+
+const MAX_IMAGE_SIZE = 1024 * 1024; // 1 MiB
+const POLL_INTERVAL_MS = 1000;
+const ROUND_TIMEOUT_MS = 45000;
+const REQUEST_TIMEOUT_MS = 10000;
+
+const demoMode =
+    new URLSearchParams(window.location.search).get("demo") === "1";
+
 let cameraStream = null;
+let capturedImageBlob = null;
+let capturedImageUrl = null;
+let isSubmitting = false;
+
+// ========================================
+// CAMERA CONTROLS
+// ========================================
 
 // Start the webcam
 async function startCamera() {
@@ -29,7 +48,7 @@ async function startCamera() {
         await video.play();
 
         cameraStatus.textContent = "Camera is ready!";
-        captureButton.disabled = false;
+        captureButton.disabled = isSubmitting;
         stopButton.disabled = false;
 
     } catch (error) {
@@ -63,123 +82,273 @@ function stopCamera() {
     captureButton.disabled = true;
     stopButton.disabled = true;
 
-    cameraStatus.textContent = "Camera stopped.";
+    if (!isSubmitting) {
+        cameraStatus.textContent = "Camera stopped.";
+    }
 }
 
-// Connect buttons to functions
 startButton.addEventListener("click", startCamera);
 stopButton.addEventListener("click", stopCamera);
 
-// Release camera when leaving the page
-window.addEventListener("pagehide", stopCamera);
+// Release the camera when leaving the page
+window.addEventListener("pagehide", () => {
+    stopCamera();
 
+    if (capturedImageUrl) {
+        URL.revokeObjectURL(capturedImageUrl);
+        capturedImageUrl = null;
+    }
+});
 
-const canvas = document.getElementById("capture-canvas");
-const capturedImage = document.getElementById("captured-image");
-
-const MAX_IMAGE_SIZE = 1024 * 1024; // 1 MiB
-
-let capturedImageBlob = null;
-let capturedImageUrl = null;
+// ========================================
+// GESTURE CAPTURE
+// ========================================
 
 // Capture a single webcam frame as JPEG
 async function captureGesture() {
+    if (isSubmitting) {
+        return;
+    }
+
     if (!cameraStream || !video.videoWidth) {
         cameraStatus.textContent = "Start the camera first.";
         return;
     }
 
     captureButton.disabled = true;
+    submitButton.disabled = true;
+
+    // Prevent submitting an older image if capture fails
+    capturedImageBlob = null;
 
     try {
-        // Resize the image while preserving its proportions
+        // Resize image while preserving proportions
         const scale = Math.min(1, 960 / video.videoWidth);
 
         canvas.width = Math.round(video.videoWidth * scale);
         canvas.height = Math.round(video.videoHeight * scale);
 
         const context = canvas.getContext("2d");
-        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        if (!context) {
+            throw new Error("Unable to capture an image.");
+        }
+
+        context.drawImage(
+            video,
+            0,
+            0,
+            canvas.width,
+            canvas.height
+        );
 
         let imageBlob = null;
 
-        // Compress the JPEG to stay below 1 MiB
+        // Compress JPEG until it fits within 1 MiB
         for (const quality of [0.85, 0.7, 0.5, 0.3]) {
-            imageBlob = await new Promise(resolve => {
+            const blob = await new Promise(resolve => {
                 canvas.toBlob(resolve, "image/jpeg", quality);
             });
 
-            if (imageBlob && imageBlob.size <= MAX_IMAGE_SIZE) {
+            if (blob && blob.size <= MAX_IMAGE_SIZE) {
+                imageBlob = blob;
                 break;
-            }
-
-            if (imageBlob && imageBlob.size > MAX_IMAGE_SIZE) {
-                imageBlob = null;
             }
         }
 
         if (!imageBlob) {
-            throw new Error("Image is too large. Please try again.");
+            throw new Error(
+                "Image exceeds the 1 MiB limit. Please try again."
+            );
         }
 
-        // Save the image for later API submission
+        // Store image for the real API request
         capturedImageBlob = imageBlob;
-        submitButton.disabled = false;
 
         if (capturedImageUrl) {
             URL.revokeObjectURL(capturedImageUrl);
         }
 
         capturedImageUrl = URL.createObjectURL(imageBlob);
+
         capturedImage.src = capturedImageUrl;
         capturedImage.hidden = false;
 
-        cameraStatus.textContent =
-            "Gesture captured successfully!";
+        submitButton.disabled = false;
 
-        console.log("Captured JPEG size:", imageBlob.size, "bytes");
+        cameraStatus.textContent =
+            "Gesture captured successfully! Ready to submit.";
+
+        console.log(
+            "Captured JPEG size:",
+            imageBlob.size,
+            "bytes"
+        );
 
     } catch (error) {
         cameraStatus.textContent = error.message;
         console.error("Capture error:", error);
 
     } finally {
-        captureButton.disabled = !cameraStream;
+        captureButton.disabled = !cameraStream || isSubmitting;
     }
 }
 
 captureButton.addEventListener("click", captureGesture);
 
-const submitButton = document.getElementById("submit-gesture");
+// ========================================
+// REAL FLASK API
+// ========================================
 
-// Simulate the API until the Flask backend is ready
-async function mockSubmitGesture(formData) {
-    const image = formData.get("image");
+// Send a request to Flask with a timeout
+async function apiRequest(url, options = {}) {
+    const controller = new AbortController();
 
-    if (!(image instanceof Blob) || image.type !== "image/jpeg") {
-        throw new Error("A valid JPEG image is required.");
+    const timeout = setTimeout(() => {
+        controller.abort();
+    }, REQUEST_TIMEOUT_MS);
+
+    try {
+        const response = await fetch(url, {
+            ...options,
+            signal: controller.signal
+        });
+
+        let data;
+
+        try {
+            data = await response.json();
+        } catch {
+            throw new Error(
+                "Invalid server response. Open the app through Flask on port 5000."
+            );
+        }
+
+        if (!response.ok) {
+            throw new Error(
+                data.error || `Server error: ${response.status}`
+            );
+        }
+
+        return data;
+
+    } catch (error) {
+        if (error.name === "AbortError") {
+            throw new Error("Server request timed out.");
+        }
+
+        if (error instanceof TypeError) {
+            throw new Error(
+                "Cannot connect to the Flask server. Check that the application is running."
+            );
+        }
+
+        throw error;
+
+    } finally {
+        clearTimeout(timeout);
     }
-
-    if (image.size > MAX_IMAGE_SIZE) {
-        throw new Error("Image exceeds the 1 MiB limit.");
-    }
-
-    // Simulated response, not a real server request
-    return {
-        id: `mock-${Date.now()}`,
-        status: "pending"
-    };
 }
 
-// Prepare and submit a captured gesture
+// Wait for the machine learning worker
+async function waitForRound(roundId) {
+    const deadline = Date.now() + ROUND_TIMEOUT_MS;
+
+    while (Date.now() < deadline) {
+        const round = await apiRequest(
+            `/api/rounds/${encodeURIComponent(roundId)}`
+        );
+
+        renderRound(round);
+
+        if (["completed", "invalid", "failed"].includes(round.status)) {
+            return round;
+        }
+
+        if (!["pending", "processing"].includes(round.status)) {
+            throw new Error("Unexpected round status from server.");
+        }
+
+        cameraStatus.textContent =
+            "AI is analyzing your hand gesture...";
+
+        const remaining = deadline - Date.now();
+
+        if (remaining <= 0) {
+            break;
+        }
+
+        await new Promise(resolve => {
+            setTimeout(
+                resolve,
+                Math.min(POLL_INTERVAL_MS, remaining)
+            );
+        });
+    }
+
+    throw new Error(
+        "The round timed out. Capture a new gesture and try again."
+    );
+}
+
+// Refresh scoreboard and history from the database
+async function refreshDashboard() {
+    const [statsResult, historyResult] = await Promise.allSettled([
+        apiRequest("/api/stats"),
+        apiRequest("/api/rounds")
+    ]);
+
+    if (statsResult.status === "fulfilled") {
+        renderStats(statsResult.value);
+    } else {
+        console.error(
+            "Could not load statistics:",
+            statsResult.reason
+        );
+    }
+
+    if (historyResult.status === "fulfilled") {
+        renderHistory(historyResult.value.rounds);
+    } else {
+        console.error(
+            "Could not load game history:",
+            historyResult.reason
+        );
+
+        const historyList =
+            document.getElementById("round-history");
+
+        const message = document.createElement("li");
+        message.textContent = "Unable to load game history.";
+
+        historyList.replaceChildren(message);
+    }
+}
+
+// Submit a captured JPEG to the real backend
 async function submitGesture() {
+    if (isSubmitting) {
+        return;
+    }
+
     if (!capturedImageBlob) {
         cameraStatus.textContent = "Capture a gesture first.";
         return;
     }
 
+    if (demoMode) {
+        cameraStatus.textContent =
+            "Demo preview only. Open the Flask app at localhost:5000 to play.";
+        return;
+    }
+
+    isSubmitting = true;
     submitButton.disabled = true;
-    cameraStatus.textContent = "Preparing gesture submission...";
+    captureButton.disabled = true;
+
+    cameraStatus.textContent = "Submitting your gesture...";
+
+    let submissionAccepted = false;
 
     try {
         const formData = new FormData();
@@ -190,32 +359,88 @@ async function submitGesture() {
             "gesture.jpg"
         );
 
-        const response = await mockSubmitGesture(formData);
+        // POST the real image to Flask
+        const submission = await apiRequest("/api/rounds", {
+            method: "POST",
+            body: formData
+        });
 
-        console.log("Mock API response:", response);
+        if (!submission.id) {
+            throw new Error(
+                "Server did not return a round ID."
+            );
+        }
+
+        submissionAccepted = true;
 
         cameraStatus.textContent =
-            "Mock submission successful! Ready for backend integration.";
+            "Gesture submitted. Waiting for AI...";
+
+        // Poll until the ML worker finishes
+        const round = await waitForRound(submission.id);
+
+        // Refresh history and stats for terminal results
+        await refreshDashboard();
+
+        if (round.status === "completed") {
+            cameraStatus.textContent =
+                "Round completed! See your result below.";
+        } else {
+            cameraStatus.textContent =
+                round.error ||
+                "Gesture not recognized. Capture a new gesture and retry.";
+        }
 
     } catch (error) {
         cameraStatus.textContent = error.message;
-        submitButton.disabled = false;
-        console.error("Submission error:", error);
+        console.error("Game error:", error);
+
+        // A submitted round might still be processing.
+        if (submissionAccepted) {
+            roundMessageElement.textContent =
+                "Result unavailable. Refresh the page to check history.";
+        }
+
+    } finally {
+        isSubmitting = false;
+        captureButton.disabled = !cameraStream;
+
+        // Avoid accidentally submitting the same round twice.
+        if (submissionAccepted) {
+            capturedImageBlob = null;
+        }
+
+        submitButton.disabled =
+            submissionAccepted || !capturedImageBlob;
     }
 }
 
 submitButton.addEventListener("click", submitGesture);
 
-// Game dashboard rendering
+// ========================================
+// GAME DASHBOARD
+// ========================================
 
-const playerMoveElement = document.getElementById("player-move");
-const computerMoveElement = document.getElementById("computer-move");
-const outcomeElement = document.getElementById("round-outcome");
-const confidenceElement = document.getElementById("confidence");
-const roundMessageElement = document.getElementById("round-message");
+const playerMoveElement =
+    document.getElementById("player-move");
 
+const computerMoveElement =
+    document.getElementById("computer-move");
+
+const outcomeElement =
+    document.getElementById("round-outcome");
+
+const confidenceElement =
+    document.getElementById("confidence");
+
+const roundMessageElement =
+    document.getElementById("round-message");
+
+// Format hand gestures for display
 function formatMove(move) {
-    if (!move) return "—";
+    if (!move) {
+        return "—";
+    }
 
     const symbols = {
         rock: "✊",
@@ -224,9 +449,11 @@ function formatMove(move) {
     };
 
     const name = String(move).toLowerCase();
+
     return `${symbols[name] || ""} ${name}`.trim();
 }
 
+// Display the latest round
 function renderRound(round) {
     roundMessageElement.textContent =
         `Round status: ${round.status || "unknown"}`;
@@ -234,9 +461,13 @@ function renderRound(round) {
     if (round.status !== "completed") {
         playerMoveElement.textContent = "—";
         computerMoveElement.textContent = "—";
+
         outcomeElement.textContent =
             round.error || "Waiting for result...";
-        confidenceElement.textContent = "AI Confidence: —";
+
+        confidenceElement.textContent =
+            "AI Confidence: —";
+
         return;
     }
 
@@ -261,24 +492,32 @@ function renderRound(round) {
             : "AI Confidence: —";
 }
 
+// Display wins, losses, draws, and total
 function renderStats(stats) {
     for (const key of ["wins", "losses", "draws", "total"]) {
-        const element = document.getElementById(`stat-${key}`);
+        const element =
+            document.getElementById(`stat-${key}`);
 
         if (element) {
             element.textContent =
-                typeof stats[key] === "number" ? stats[key] : "—";
+                typeof stats[key] === "number"
+                    ? stats[key]
+                    : "—";
         }
     }
 }
 
+// Display the most recent rounds
 function renderHistory(rounds) {
-    const historyList = document.getElementById("round-history");
+    const historyList =
+        document.getElementById("round-history");
+
     historyList.replaceChildren();
 
     if (!Array.isArray(rounds) || rounds.length === 0) {
         const empty = document.createElement("li");
         empty.textContent = "No rounds played yet.";
+
         historyList.appendChild(empty);
         return;
     }
@@ -301,9 +540,13 @@ function renderHistory(rounds) {
     });
 }
 
-// Preview sample dashboard data only when ?demo=1 is in the URL.
-// This does not represent a real ML prediction or database result.
-if (new URLSearchParams(window.location.search).get("demo") === "1") {
+// ========================================
+// INITIAL DASHBOARD LOADING
+// ========================================
+
+// Sample data is only shown when ?demo=1 is in the URL.
+// It is never presented as a real AI result.
+if (demoMode) {
     renderRound({
         status: "completed",
         player_move: "rock",
@@ -342,4 +585,8 @@ if (new URLSearchParams(window.location.search).get("demo") === "1") {
 
     roundMessageElement.textContent =
         "DEMO PREVIEW ONLY — Sample data, not a real game.";
+
+} else {
+    // Load actual history and stats from Flask.
+    refreshDashboard();
 }
