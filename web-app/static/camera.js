@@ -205,3 +205,141 @@ async function submitGesture() {
 }
 
 submitButton.addEventListener("click", submitGesture);
+
+// Game dashboard rendering
+
+const playerMoveElement = document.getElementById("player-move");
+const computerMoveElement = document.getElementById("computer-move");
+const outcomeElement = document.getElementById("round-outcome");
+const confidenceElement = document.getElementById("confidence");
+const roundMessageElement = document.getElementById("round-message");
+
+function formatMove(move) {
+    if (!move) return "—";
+
+    const symbols = {
+        rock: "✊",
+        paper: "✋",
+        scissors: "✌️"
+    };
+
+    const name = String(move).toLowerCase();
+    return `${symbols[name] || ""} ${name}`.trim();
+}
+
+function renderRound(round) {
+    roundMessageElement.textContent =
+        `Round status: ${round.status || "unknown"}`;
+
+    if (round.status !== "completed") {
+        playerMoveElement.textContent = "—";
+        computerMoveElement.textContent = "—";
+        outcomeElement.textContent =
+            round.error || "Waiting for result...";
+        confidenceElement.textContent = "AI Confidence: —";
+        return;
+    }
+
+    playerMoveElement.textContent =
+        formatMove(round.player_move);
+
+    computerMoveElement.textContent =
+        formatMove(round.computer_move);
+
+    const outcomes = {
+        win: "🎉 You Win!",
+        loss: "😅 Computer Wins!",
+        draw: "🤝 It's a Draw!"
+    };
+
+    outcomeElement.textContent =
+        outcomes[round.outcome] || "Unknown result";
+
+    confidenceElement.textContent =
+        typeof round.confidence === "number"
+            ? `AI Confidence: ${(round.confidence * 100).toFixed(1)}%`
+            : "AI Confidence: —";
+}
+
+function renderStats(stats) {
+    for (const key of ["wins", "losses", "draws", "total"]) {
+        const element = document.getElementById(`stat-${key}`);
+
+        if (element) {
+            element.textContent =
+                typeof stats[key] === "number" ? stats[key] : "—";
+        }
+    }
+}
+
+function renderHistory(rounds) {
+    const historyList = document.getElementById("round-history");
+    historyList.replaceChildren();
+
+    if (!Array.isArray(rounds) || rounds.length === 0) {
+        const empty = document.createElement("li");
+        empty.textContent = "No rounds played yet.";
+        historyList.appendChild(empty);
+        return;
+    }
+
+    rounds.forEach(round => {
+        const item = document.createElement("li");
+
+        if (round.status === "completed") {
+            item.textContent =
+                `${formatMove(round.player_move)} vs ` +
+                `${formatMove(round.computer_move)} — ` +
+                `${String(round.outcome || "unknown").toUpperCase()}`;
+        } else {
+            item.textContent =
+                `Round ${String(round.id || "").slice(0, 8)}: ` +
+                `${round.status || "unknown"}`;
+        }
+
+        historyList.appendChild(item);
+    });
+}
+
+// Preview sample dashboard data only when ?demo=1 is in the URL.
+// This does not represent a real ML prediction or database result.
+if (new URLSearchParams(window.location.search).get("demo") === "1") {
+    renderRound({
+        status: "completed",
+        player_move: "rock",
+        computer_move: "scissors",
+        outcome: "win",
+        confidence: 0.95
+    });
+
+    renderStats({
+        wins: 3,
+        losses: 1,
+        draws: 1,
+        total: 5
+    });
+
+    renderHistory([
+        {
+            status: "completed",
+            player_move: "rock",
+            computer_move: "scissors",
+            outcome: "win"
+        },
+        {
+            status: "completed",
+            player_move: "paper",
+            computer_move: "paper",
+            outcome: "draw"
+        },
+        {
+            status: "completed",
+            player_move: "scissors",
+            computer_move: "rock",
+            outcome: "loss"
+        }
+    ]);
+
+    roundMessageElement.textContent =
+        "DEMO PREVIEW ONLY — Sample data, not a real game.";
+}
