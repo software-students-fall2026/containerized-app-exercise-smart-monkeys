@@ -4,7 +4,7 @@ import os
 from datetime import timezone
 from io import BytesIO
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, render_template, request
 from PIL import Image, UnidentifiedImageError
 from pymongo.errors import PyMongoError
 
@@ -22,7 +22,14 @@ app = Flask(__name__)
 MAX_IMAGE_SIZE = 1024 * 1024
 MAX_IMAGE_PIXELS = 4_000_000
 
+# Reject oversized HTTP request bodies.
 app.config["MAX_CONTENT_LENGTH"] = MAX_IMAGE_SIZE + 64 * 1024
+
+
+@app.route("/", methods=["GET"])
+def index():
+    """Display the MonkeyMoves game interface."""
+    return render_template("index.html")
 
 
 def is_valid_jpeg(image_data):
