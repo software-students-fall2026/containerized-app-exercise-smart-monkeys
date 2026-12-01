@@ -45,6 +45,13 @@ jobs:
           docker compose cp /tmp/game-results.json web-app:/tmp/game-results.json
           docker compose exec -T web-app python /tmp/checks/check_persistence.py verify "$GITHUB_RUN_ID"
           docker compose exec -T web-app python /tmp/checks/game_smoke_test.py verify
+      - name: Verify interrupted round recovery
+        run: |
+          docker compose cp /tmp/victory.jpg web-app:/tmp/victory.jpg
+          docker compose stop machine-learning-client
+          docker compose exec -T web-app python /tmp/checks/check_recovery.py seed "recovery-$GITHUB_RUN_ID" --image /tmp/victory.jpg
+          docker compose start machine-learning-client
+          docker compose exec -T web-app python /tmp/checks/check_recovery.py verify "recovery-$GITHUB_RUN_ID"
       - name: Show failure logs
         if: failure()
         run: |

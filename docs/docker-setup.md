@@ -52,6 +52,7 @@ docker run -d --name monkeymoves-web-dev --network monkeymoves-web-dev \
   monkeymoves-web:dev
 ```
 
+
 Wait for `docker ps` to show the web container as healthy, then check
 `http://localhost:5000/health`. MongoDB has no published host port. The named volume
 retains its data when the containers are removed. If localhost port 5000 is busy,
@@ -167,3 +168,29 @@ Recovery behavior is covered by unit tests for startup recovery, database
 failures, retry ordering and interrupted round reprocessing. Local integration
 testing also verified recovery using real MongoDB documents and a simulated
 database exception.
+
+### Container-level recovery testing
+
+`integration/check_recovery.py` verifies automatic recovery using the real
+Flask application, MongoDB and ML worker running in Docker Compose.
+
+The integration check stops the ML worker, inserts a simulated interrupted
+round with a valid scissors JPEG, and creates a completed control round.
+After restarting the worker, the check verifies:
+
+- Automatic recovery and successful gesture recognition.
+- Correct game outcome and confidence score.
+- Consistency between API results and stored MongoDB documents.
+- Preservation of the original creation timestamp.
+- Removal of image data after processing.
+- Preservation of the previously completed control round.
+- Cleanup of the test records after successful verification.
+
+The three-container GitHub Actions workflow runs this check after the
+existing persistence verification. A failed assertion fails the CI job,
+and the existing cleanup step removes the disposable test resources.
+
+The recovery check was also successfully executed locally using Docker
+Compose and real ML inference. It simulates an interrupted database state
+rather than causing an actual unexpected worker crash or network outage.
+Database exception handling and retry behavior are tested separately.
