@@ -11,6 +11,7 @@ from PIL import Image, UnidentifiedImageError
 MODEL_PATH = Path(__file__).resolve().parent / "models" / "gesture_recognizer.task"
 
 CONFIDENCE_THRESHOLD = 0.70
+PAPER_CONFIDENCE_THRESHOLD = 0.50
 MAX_IMAGE_SIZE = 1024 * 1024
 MAX_IMAGE_PIXELS = 4_000_000
 
@@ -77,7 +78,9 @@ def recognize_gesture(image_bytes, recognizer):
     confidence = float(gesture.score)
     move = GESTURE_MAP.get(gesture.category_name)
 
-    if confidence < CONFIDENCE_THRESHOLD:
+    threshold = PAPER_CONFIDENCE_THRESHOLD if move == "paper" else CONFIDENCE_THRESHOLD
+
+    if confidence < threshold:
         move = None
 
     return {
