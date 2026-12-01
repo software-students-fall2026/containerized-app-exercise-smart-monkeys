@@ -1,5 +1,6 @@
 """Unit tests for the background game round worker."""
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, call, patch
 
 import pytest
@@ -12,6 +13,42 @@ from worker import (
     POLL_INTERVAL,
     ERROR_RETRY_INTERVAL,
 )
+
+
+@pytest.fixture(name="processing_context")
+def fixture_processing_context():
+    """Provide isolated dependencies for processing a game round."""
+    with (
+        patch("worker.recognize_gesture") as mock_recognize,
+        patch("worker.choose_computer_move") as mock_choose,
+        patch("worker.complete_round") as mock_complete,
+        patch("worker.invalidate_round") as mock_invalidate,
+        patch("worker.fail_round") as mock_fail,
+        patch("worker.LOGGER") as mock_logger,
+    ):
+        mock_recognize.return_value = {
+            "move": "rock",
+            "confidence": 0.95,
+        }
+
+        mock_choose.return_value = "scissors"
+        mock_complete.return_value = True
+        mock_invalidate.return_value = True
+        mock_fail.return_value = True
+
+        yield SimpleNamespace(
+            game_round={
+                "_id": "round-1",
+                "image": b"test-image",
+            },
+            recognizer=Mock(),
+            recognize_gesture=mock_recognize,
+            choose_computer_move=mock_choose,
+            complete_round=mock_complete,
+            invalidate_round=mock_invalidate,
+            fail_round=mock_fail,
+            logger=mock_logger,
+        )
 
 
 def test_worker_processes_pending_round():
@@ -114,96 +151,81 @@ def test_worker_handles_database_failure_during_processing():
         assert mock_recover.call_count == 2
 
 
-def test_process_round_success():
-    """Verify that a valid gesture produces a completed round."""
-    game_round = {
-        "_id": "round-1",
-        "image": b"test-image",
+@pytest.mark.parametrize(
+    "player_move, computer_move, outcome",
+    [
+        ("rock", "scissors", "win"),
+        ("paper", "paper", "draw"),
+        ("scissors", "rock", "loss"),
+    ],
+)
+def test_process_round_success(processing_context, player_move, computer_move, outcome):
+    """Verify that valid gestures produce the correct game outcomes."""
+    context = processing_context
+
+    context.recognize_gesture.return_value = {
+        "move": player_move,
+        "confidence": 0.95,
     }
-    recognizer = Mock()
 
-    with (
-        patch("worker.recognize_gesture") as mock_recognize,
-        patch("worker.choose_computer_move") as mock_choose,
-        patch("worker.complete_round") as mock_complete,
-    ):
-        mock_recognize.return_value = {
-            "move": "rock",
-            "confidence": 0.95,
-        }
-        mock_choose.return_value = "scissors"
-        mock_complete.return_value = True
+    context.choose_computer_move.return_value = computer_move
 
-        process_round(game_round, recognizer)
+    process_round(context.game_round, context.recognizer)
 
-        mock_recognize.assert_called_once_with(b"test-image", recognizer)
-        mock_choose.assert_called_once_with()
-        mock_complete.assert_called_once_with(
-            "round-1",
-            "rock",
-            "scissors",
-            0.95,
-            "win",
-        )
+    context.recognize_gesture.assert_called_once_with(b"test-image", context.recognizer)
+
+    context.choose_computer_move.assert_called_once_with()
+
+    context.complete_round.assert_called_once_with(
+        "round-1",
+        player_move,
+        computer_move,
+        0.95,
+        outcome,
+    )
+
+    context.invalidate_round.assert_not_called()
+    context.fail_round.assert_not_called()
 
 
-def test_process_round_invalid_gesture():
-    """Verify that an unrecognized gesture invalidates the round."""
-    game_round = {
-        "_id": "round-1",
-        "image": b"test-image",
+@pytest.mark.parametrize(
+    "confidence",
+    [None, 0.49],
+    ids=["no-recognition", "low-confidence"],
+)
+def test_process_round_invalid_gesture(processing_context, confidence):
+    """Verify that rejected gestures invalidate the round."""
+    context = processing_context
+
+    context.recognize_gesture.return_value = {
+        "move": None,
+        "confidence": confidence,
     }
-    recognizer = Mock()
 
-    with (
-        patch("worker.recognize_gesture") as mock_recognize,
-        patch("worker.choose_computer_move") as mock_choose,
-        patch("worker.invalidate_round") as mock_invalidate,
-        patch("worker.complete_round") as mock_complete,
-    ):
-        mock_recognize.return_value = {
-            "move": None,
-            "confidence": None,
-        }
-        mock_invalidate.return_value = True
+    process_round(context.game_round, context.recognizer)
 
-        process_round(game_round, recognizer)
+    context.invalidate_round.assert_called_once_with(
+        "round-1", "No valid gesture detected"
+    )
 
-        mock_invalidate.assert_called_once_with("round-1", "No valid gesture detected")
-        mock_choose.assert_not_called()
-        mock_complete.assert_not_called()
+    context.choose_computer_move.assert_not_called()
+    context.complete_round.assert_not_called()
+    context.fail_round.assert_not_called()
 
 
 @pytest.mark.parametrize(
     "failing_function",
     ["recognize_gesture", "determine_winner"],
 )
-def test_process_round_unexpected_failure(failing_function):
+def test_process_round_unexpected_failure(processing_context, failing_function):
     """Verify that unexpected processing errors mark rounds as failed."""
-    game_round = {
-        "_id": "round-1",
-        "image": b"test-image",
-    }
-    recognizer = Mock()
+    context = processing_context
 
-    with (
-        patch("worker.recognize_gesture") as mock_recognize,
-        patch("worker.choose_computer_move") as mock_choose,
-        patch("worker.determine_winner") as mock_winner,
-        patch("worker.fail_round") as mock_fail,
-        patch("worker.complete_round") as mock_complete,
-        patch("worker.LOGGER") as mock_logger,
-    ):
-        mock_recognize.return_value = {
-            "move": "rock",
-            "confidence": 0.95,
-        }
-        mock_choose.return_value = "scissors"
+    with patch("worker.determine_winner") as mock_winner:
         mock_winner.return_value = "win"
-        mock_fail.return_value = True
 
         failing_functions = {
-            "recognize_gesture": mock_recognize,
+            "recognize_gesture": context.recognize_gesture,
             "determine_winner": mock_winner,
         }
 
@@ -211,68 +233,77 @@ def test_process_round_unexpected_failure(failing_function):
             "Unexpected processing error"
         )
 
-        process_round(game_round, recognizer)
+        process_round(context.game_round, context.recognizer)
 
-        mock_fail.assert_called_once_with("round-1", "Gesture processing failed")
-        mock_complete.assert_not_called()
-        mock_logger.exception.assert_called_once()
+    context.fail_round.assert_called_once_with("round-1", "Gesture processing failed")
+
+    context.complete_round.assert_not_called()
+    context.invalidate_round.assert_not_called()
+    context.logger.exception.assert_called_once()
 
 
-def test_process_round_database_failure():
-    """Verify that database errors propagate to the polling loop."""
-    game_round = {
-        "_id": "round-1",
-        "image": b"test-image",
-    }
-    recognizer = Mock()
+@pytest.mark.parametrize(
+    "operation",
+    ["complete_round", "invalidate_round", "fail_round"],
+)
+def test_process_round_database_failure(processing_context, operation):
+    """Verify that database errors propagate from every update path."""
+    context = processing_context
 
-    with (
-        patch("worker.recognize_gesture") as mock_recognize,
-        patch("worker.choose_computer_move") as mock_choose,
-        patch("worker.complete_round") as mock_complete,
-        patch("worker.fail_round") as mock_fail,
-    ):
-        mock_recognize.return_value = {
-            "move": "rock",
-            "confidence": 0.95,
+    if operation == "invalidate_round":
+        context.recognize_gesture.return_value = {
+            "move": None,
+            "confidence": None,
         }
-        mock_choose.return_value = "scissors"
 
-        mock_complete.side_effect = ConnectionFailure("Database unavailable")
+    elif operation == "fail_round":
+        context.recognize_gesture.side_effect = RuntimeError("Inference failed")
 
-        with pytest.raises(ConnectionFailure):
-            process_round(game_round, recognizer)
+    database_operation = getattr(context, operation)
 
-        mock_complete.assert_called_once()
-        mock_fail.assert_not_called()
+    database_operation.side_effect = ConnectionFailure("Database unavailable")
 
+    with pytest.raises(ConnectionFailure):
+        process_round(context.game_round, context.recognizer)
 
-def test_process_round_unsuccessful_update():
-    """Verify that unsuccessful database updates produce a warning."""
-    game_round = {
-        "_id": "round-1",
-        "image": b"test-image",
-    }
-    recognizer = Mock()
+    database_operation.assert_called_once()
 
-    with (
-        patch("worker.recognize_gesture") as mock_recognize,
-        patch("worker.choose_computer_move") as mock_choose,
-        patch("worker.complete_round") as mock_complete,
-        patch("worker.LOGGER") as mock_logger,
+    for other_operation in (
+        "complete_round",
+        "invalidate_round",
+        "fail_round",
     ):
-        mock_recognize.return_value = {
-            "move": "rock",
-            "confidence": 0.95,
+        if other_operation != operation:
+            getattr(context, other_operation).assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "operation",
+    ["complete_round", "invalidate_round", "fail_round"],
+)
+def test_process_round_unsuccessful_update(processing_context, operation):
+    """Verify warnings for unsuccessful updates in every round state."""
+    context = processing_context
+
+    if operation == "invalidate_round":
+        context.recognize_gesture.return_value = {
+            "move": None,
+            "confidence": None,
         }
-        mock_choose.return_value = "scissors"
-        mock_complete.return_value = False
 
-        process_round(game_round, recognizer)
+    elif operation == "fail_round":
+        context.recognize_gesture.side_effect = RuntimeError("Inference failed")
 
-        mock_logger.warning.assert_called_once_with(
-            "Round %s could not be updated", "round-1"
-        )
+    database_operation = getattr(context, operation)
+    database_operation.return_value = False
+
+    process_round(context.game_round, context.recognizer)
+
+    database_operation.assert_called_once()
+
+    context.logger.warning.assert_called_once_with(
+        "Round %s could not be updated", "round-1"
+    )
 
 
 def test_main_initializes_recognizer():
