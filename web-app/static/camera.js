@@ -1,75 +1,104 @@
-
 const video = document.getElementById("webcam");
 const cameraStatus = document.getElementById("camera-status");
 
 const startButton = document.getElementById("start-camera");
-const captureButton = document.getElementById("capture-btn");
-const submitButton = document.getElementById("submit-gesture");
+const playButton = document.getElementById("play-round");
 const stopButton = document.getElementById("stop-camera");
-
 const canvas = document.getElementById("capture-canvas");
-const capturedImage = document.getElementById("captured-image");
 
-const MAX_IMAGE_SIZE = 1024 * 1024; // 1 MiB
+const MAX_IMAGE_SIZE = 1024 * 1024;
 const POLL_INTERVAL_MS = 1000;
 const ROUND_TIMEOUT_MS = 45000;
 const REQUEST_TIMEOUT_MS = 10000;
+
+const COUNTDOWN_INTERVAL_MS = 800;
+const SHOOT_DELAY_MS = 250;
 
 const demoMode =
     new URLSearchParams(window.location.search).get("demo") === "1";
 
 let cameraStream = null;
-let capturedImageBlob = null;
-let capturedImageUrl = null;
-let isSubmitting = false;
+let isPlaying = false;
+let isStarting = false;
 
-// ========================================
-// CAMERA CONTROLS
-// ========================================
+function delay(milliseconds) {
+    return new Promise(resolve => {
+        setTimeout(resolve, milliseconds);
+    });
+}
 
-// Start the webcam
+function updateControls() {
+    const cameraReady = Boolean(cameraStream?.active);
+
+    startButton.disabled =
+        demoMode || cameraReady || isStarting || isPlaying;
+
+    playButton.disabled =
+        demoMode || !cameraReady || isStarting || isPlaying;
+
+    stopButton.disabled =
+        !cameraReady || isStarting || isPlaying;
+}
+
+// Start the camera once and reuse it between rounds.
 async function startCamera() {
-    if (!navigator.mediaDevices?.getUserMedia) {
-        cameraStatus.textContent =
-            "Camera access requires localhost or HTTPS and a supported browser.";
+    if (cameraStream || isStarting || isPlaying || demoMode) {
         return;
     }
 
-    startButton.disabled = true;
+    if (!navigator.mediaDevices?.getUserMedia) {
+        cameraStatus.textContent =
+            "Camera access requires localhost or HTTPS.";
+        return;
+    }
+
+    isStarting = true;
+    updateControls();
+
     cameraStatus.textContent = "Requesting camera permission...";
 
     try {
-        cameraStream = await navigator.mediaDevices.getUserMedia({
+        const stream = await navigator.mediaDevices.getUserMedia({
             video: true,
             audio: false
         });
 
-        video.srcObject = cameraStream;
+        cameraStream = stream;
+        video.srcObject = stream;
+
+        for (const track of stream.getVideoTracks()) {
+            track.addEventListener("ended", () => {
+                if (cameraStream === stream) {
+                    stopCamera();
+                    cameraStatus.textContent = "Camera disconnected.";
+                }
+            });
+        }
+
         await video.play();
 
-        cameraStatus.textContent = "Camera is ready!";
-        captureButton.disabled = isSubmitting;
-        stopButton.disabled = false;
+        cameraStatus.textContent =
+            "Camera ready! Press Play Round.";
 
     } catch (error) {
         stopCamera();
 
         if (error.name === "NotAllowedError") {
-            cameraStatus.textContent =
-                "Camera permission denied. Please allow camera access.";
+            cameraStatus.textContent = "Camera permission denied.";
         } else if (error.name === "NotFoundError") {
-            cameraStatus.textContent =
-                "No camera was found on this device.";
+            cameraStatus.textContent = "No camera found.";
         } else {
-            cameraStatus.textContent =
-                "Unable to start camera. Please try again.";
+            cameraStatus.textContent = "Unable to start the camera.";
         }
 
         console.error("Camera error:", error);
+
+    } finally {
+        isStarting = false;
+        updateControls();
     }
 }
 
-// Stop the webcam and release the device
 function stopCamera() {
     if (cameraStream) {
         cameraStream.getTracks().forEach(track => track.stop());
@@ -78,123 +107,127 @@ function stopCamera() {
 
     video.srcObject = null;
 
-    startButton.disabled = false;
-    captureButton.disabled = true;
-    stopButton.disabled = true;
-
-    if (!isSubmitting) {
+    if (!isPlaying) {
         cameraStatus.textContent = "Camera stopped.";
+    }
+
+    updateControls();
+}
+
+// Capture one JPEG without drawing overlays onto the image.
+async function captureGesture() {
+    if (!cameraStream?.active || video.readyState < 2) {
+        throw new Error("Camera is not ready.");
+    }
+
+    if (!video.videoWidth || !video.videoHeight) {
+        throw new Error("No camera frame available.");
+    }
+
+    const scale = Math.min(
+        1,
+        960 / Math.max(video.videoWidth, video.videoHeight)
+    );
+
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+
+    const context = canvas.getContext("2d");
+
+    if (!context) {
+        throw new Error("Unable to capture an image.");
+    }
+
+    context.drawImage(
+        video,
+        0,
+        0,
+        canvas.width,
+        canvas.height
+    );
+
+    for (const quality of [0.85, 0.7, 0.5, 0.3]) {
+        const blob = await new Promise(resolve => {
+            canvas.toBlob(resolve, "image/jpeg", quality);
+        });
+
+        if (blob && blob.size <= MAX_IMAGE_SIZE) {
+            return blob;
+        }
+    }
+
+    throw new Error("Image exceeds the 1 MiB limit.");
+}
+
+// Perform one complete countdown and game round.
+async function playRound() {
+    if (isPlaying || !cameraStream?.active || demoMode) {
+        return;
+    }
+
+    isPlaying = true;
+    updateControls();
+
+    playButton.textContent = "Playing...";
+
+    playerMoveElement.textContent = "Waiting for your move";
+    computerMoveElement.textContent = "?";
+    confidenceElement.textContent = "AI Confidence: —";
+    delete outcomeElement.dataset.result;
+
+    roundMessageElement.textContent =
+        "Prepare your hand gesture.";
+
+    try {
+        for (const word of ["ROCK...", "PAPER...", "SCISSORS..."]) {
+            if (!cameraStream?.active) {
+                throw new Error("Camera disconnected.");
+            }
+
+            outcomeElement.textContent = word;
+            cameraStatus.textContent = "Get your move ready!";
+
+            await delay(COUNTDOWN_INTERVAL_MS);
+        }
+
+        outcomeElement.textContent = "SHOOT!";
+        cameraStatus.textContent = "Hold your gesture steady.";
+
+        await delay(SHOOT_DELAY_MS);
+
+        const imageBlob = await captureGesture();
+
+        if (!cameraStream?.active) {
+            throw new Error("Camera disconnected.");
+        }
+
+        outcomeElement.textContent = "Analyzing...";
+        roundMessageElement.textContent =
+            "The AI is recognizing your gesture.";
+
+        await submitGesture(imageBlob);
+
+    } catch (error) {
+        outcomeElement.textContent = "Round unavailable";
+        roundMessageElement.textContent = error.message;
+        cameraStatus.textContent = error.message;
+
+        console.error("Game error:", error);
+
+    } finally {
+        isPlaying = false;
+        playButton.textContent = "Play Again";
+        updateControls();
     }
 }
 
 startButton.addEventListener("click", startCamera);
+playButton.addEventListener("click", playRound);
 stopButton.addEventListener("click", stopCamera);
 
-// Release the camera when leaving the page
-window.addEventListener("pagehide", () => {
-    stopCamera();
+window.addEventListener("pagehide", stopCamera);
 
-    if (capturedImageUrl) {
-        URL.revokeObjectURL(capturedImageUrl);
-        capturedImageUrl = null;
-    }
-});
-
-// ========================================
-// GESTURE CAPTURE
-// ========================================
-
-// Capture a single webcam frame as JPEG
-async function captureGesture() {
-    if (isSubmitting) {
-        return;
-    }
-
-    if (!cameraStream || !video.videoWidth) {
-        cameraStatus.textContent = "Start the camera first.";
-        return;
-    }
-
-    captureButton.disabled = true;
-    submitButton.disabled = true;
-
-    // Prevent submitting an older image if capture fails
-    capturedImageBlob = null;
-
-    try {
-        // Resize image while preserving proportions
-        const scale = Math.min(1, 960 / video.videoWidth);
-
-        canvas.width = Math.round(video.videoWidth * scale);
-        canvas.height = Math.round(video.videoHeight * scale);
-
-        const context = canvas.getContext("2d");
-
-        if (!context) {
-            throw new Error("Unable to capture an image.");
-        }
-
-        context.drawImage(
-            video,
-            0,
-            0,
-            canvas.width,
-            canvas.height
-        );
-
-        let imageBlob = null;
-
-        // Compress JPEG until it fits within 1 MiB
-        for (const quality of [0.85, 0.7, 0.5, 0.3]) {
-            const blob = await new Promise(resolve => {
-                canvas.toBlob(resolve, "image/jpeg", quality);
-            });
-
-            if (blob && blob.size <= MAX_IMAGE_SIZE) {
-                imageBlob = blob;
-                break;
-            }
-        }
-
-        if (!imageBlob) {
-            throw new Error(
-                "Image exceeds the 1 MiB limit. Please try again."
-            );
-        }
-
-        // Store image for the real API request
-        capturedImageBlob = imageBlob;
-
-        if (capturedImageUrl) {
-            URL.revokeObjectURL(capturedImageUrl);
-        }
-
-        capturedImageUrl = URL.createObjectURL(imageBlob);
-
-        capturedImage.src = capturedImageUrl;
-        capturedImage.hidden = false;
-
-        submitButton.disabled = false;
-
-        cameraStatus.textContent =
-            "Gesture captured successfully! Ready to submit.";
-
-        console.log(
-            "Captured JPEG size:",
-            imageBlob.size,
-            "bytes"
-        );
-
-    } catch (error) {
-        cameraStatus.textContent = error.message;
-        console.error("Capture error:", error);
-
-    } finally {
-        captureButton.disabled = !cameraStream || isSubmitting;
-    }
-}
-
-captureButton.addEventListener("click", captureGesture);
+updateControls();
 
 // ========================================
 // REAL FLASK API
@@ -287,7 +320,7 @@ async function waitForRound(roundId) {
     }
 
     throw new Error(
-        "The round timed out. Capture a new gesture and try again."
+        "The round timed out. It may still be processing."
     );
 }
 
@@ -326,96 +359,54 @@ async function refreshDashboard() {
 }
 
 // Submit a captured JPEG to the real backend
-async function submitGesture() {
-    if (isSubmitting) {
-        return;
-    }
 
-    if (!capturedImageBlob) {
-        cameraStatus.textContent = "Capture a gesture first.";
-        return;
-    }
-
-    if (demoMode) {
-        cameraStatus.textContent =
-            "Demo preview only. Open the Flask app at localhost:5000 to play.";
-        return;
-    }
-
-    isSubmitting = true;
-    submitButton.disabled = true;
-    captureButton.disabled = true;
-
+// Submit exactly one captured frame for each game round.
+async function submitGesture(imageBlob) {
     cameraStatus.textContent = "Submitting your gesture...";
 
-    let submissionAccepted = false;
+    const formData = new FormData();
+
+    formData.append(
+        "image",
+        imageBlob,
+        "gesture.jpg"
+    );
+
+    const submission = await apiRequest("/api/rounds", {
+        method: "POST",
+        body: formData
+    });
+
+    if (!submission.id) {
+        throw new Error("Server did not return a round ID.");
+    }
+
+    cameraStatus.textContent =
+        "Waiting for the AI opponent...";
+
+    let round;
 
     try {
-        const formData = new FormData();
-
-        formData.append(
-            "image",
-            capturedImageBlob,
-            "gesture.jpg"
-        );
-
-        // POST the real image to Flask
-        const submission = await apiRequest("/api/rounds", {
-            method: "POST",
-            body: formData
-        });
-
-        if (!submission.id) {
-            throw new Error(
-                "Server did not return a round ID."
-            );
-        }
-
-        submissionAccepted = true;
-
-        cameraStatus.textContent =
-            "Gesture submitted. Waiting for AI...";
-
-        // Poll until the ML worker finishes
-        const round = await waitForRound(submission.id);
-
-        // Refresh history and stats for terminal results
-        await refreshDashboard();
-
-        if (round.status === "completed") {
-            cameraStatus.textContent =
-                "Round completed! See your result below.";
-        } else {
-            cameraStatus.textContent =
-                round.error ||
-                "Gesture not recognized. Capture a new gesture and retry.";
-        }
-
+        round = await waitForRound(submission.id);
     } catch (error) {
-        cameraStatus.textContent = error.message;
-        console.error("Game error:", error);
-
-        // A submitted round might still be processing.
-        if (submissionAccepted) {
-            roundMessageElement.textContent =
-                "Result unavailable. Refresh the page to check history.";
-        }
-
-    } finally {
-        isSubmitting = false;
-        captureButton.disabled = !cameraStream;
-
-        // Avoid accidentally submitting the same round twice.
-        if (submissionAccepted) {
-            capturedImageBlob = null;
-        }
-
-        submitButton.disabled =
-            submissionAccepted || !capturedImageBlob;
+        throw new Error(
+            `${error.message} Check game history before playing again.`
+        );
     }
-}
 
-submitButton.addEventListener("click", submitGesture);
+    await refreshDashboard();
+
+    if (round.status === "completed") {
+        cameraStatus.textContent =
+            "Round complete! Ready to play again.";
+    } else {
+        cameraStatus.textContent =
+            round.error ||
+            "Gesture not recognized. Please try again.";
+    }
+
+    return round;
+}
 
 // ========================================
 // GAME DASHBOARD
@@ -455,6 +446,8 @@ function formatMove(move) {
 
 // Display the latest round
 function renderRound(round) {
+    outcomeElement.dataset.result = round.status === "completed" ? round.outcome || "" : "";
+
     roundMessageElement.textContent =
         `Round status: ${round.status || "unknown"}`;
 
