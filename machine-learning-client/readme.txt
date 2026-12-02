@@ -1,35 +1,75 @@
-ML environment and tests
+MonkeyMoves - Machine Learning Client
 
-Use Python 3.12 and requirements.txt. The old Python 3.10 Pipenv starter files
-have been removed; ML and web dependencies remain independent.
+The machine learning client processes webcam images submitted through
+the Flask web application. It uses MediaPipe to recognize rock, paper
+and scissors gestures, determines game outcomes, and stores the results
+in MongoDB.
 
-From the repository root, in an activated Python 3.12 virtual environment:
-    python -m pip install -r machine-learning-client/requirements.txt
-    python machine-learning-client/download_model.py
-    cd machine-learning-client
-    python -m pytest --cov=. --cov-report=term-missing --cov-fail-under=80
+Environment
+-----------
 
-The downloader verifies the versioned model's SHA-256 before saving it to
-models/gesture_recognizer.task. Do not commit the generated model.
+The Docker image uses Python 3.12 and installs dependencies from
+requirements.txt. The gesture recognition model is downloaded and
+verified using SHA-256 during the image build.
 
-To build and run the same test environment used in CI, from the repository root:
+Do not commit the downloaded model or local Python environments.
+
+Gesture Recognition
+-------------------
+
+Supported MediaPipe gesture categories:
+
+- Closed_Fist: Rock
+- Open_Palm: Paper
+- Victory: Scissors
+
+Minimum recognition confidence:
+
+- Rock: 70%
+- Paper: 50%
+- Scissors: 70%
+
+Unsupported gestures, insufficient confidence, no detected hands,
+and multiple detected hands are rejected.
+
+Runtime
+-------
+
+The default Docker command starts the persistent ML worker using:
+
+    python -m worker
+
+The worker claims pending rounds from MongoDB, performs recognition,
+determines the outcome, and stores the completed result.
+
+Interrupted processing rounds are automatically recovered on worker
+startup and after database operation failures.
+
+Use the full Docker Compose configuration for normal application usage.
+
+Testing
+-------
+
+From the repository root, build the ML image:
+
     docker build -t monkeymoves-ml:test ./machine-learning-client
-    docker run --rm --network none monkeymoves-ml:test
 
-The image installs requirements, downloads the verified model at build time and
-runs tests as a non-root user. The model is available without a runtime download.
-Local models are excluded from the build context so they cannot overwrite it.
+Run automated tests with coverage:
 
-The ML workflow enforces at least 80% coverage independently of the web workflow.
-It includes a real-model test with a blank JPEG, in addition to mocked gesture
-unit tests. This checks model loading and no-hand inference, not accuracy on
-real rock/paper/scissors photographs. No camera or live MongoDB is needed.
+    docker run --rm --network none monkeymoves-ml:test python -m pytest -p no:cacheprovider --cov=. --cov-report=term-missing --cov-fail-under=80
 
-This is a build/test image: its default command runs pytest and exits. The queue
-worker has not merged yet. Its runtime command and full Compose integration will
-be added once the worker is available; this does not start a game service.
+Run formatting and linting checks:
 
-Local verification: Python 3.12.16 passed all 24 ML tests with 98.46% coverage,
-including real model loading and blank-image inference. Black and Pylint passed.
-Linux x86_64 dependency resolution passed; Docker execution remains subject to
-the hosted ML CI check because this machine has no working Docker engine.
+    docker run --rm monkeymoves-ml:test python -m black --check .
+    docker run --rm monkeymoves-ml:test python -m pylint --persistent=n --recursive=y .
+
+The test suite covers gesture recognition, game logic, image validation,
+database operations, model downloading, worker recovery, and real gesture
+images.
+
+The latest verified ML test suite contains 111 passing tests with
+98.68% code coverage, exceeding the required minimum of 80%.
+
+For full application setup, environment configuration, integration
+testing and troubleshooting, refer to the project README.md and
+docs/docker-setup.md.

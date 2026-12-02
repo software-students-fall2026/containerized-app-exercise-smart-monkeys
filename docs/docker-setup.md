@@ -106,8 +106,13 @@ Local Python tests alone do not establish that a Docker image builds and runs.
 The worker and game rules come from Biniam/Rayyan's merged implementations.
 `/health` and the worker health check verify database connectivity; the integration
 check verifies actual inference. Run against a disposable database with no other
-rounds. It tests a public scissors JPEG and a blank image, then checks result
-polling, history, statistics and removal of stored image bytes.
+rounds. It tests eight real end-to-end image scenarios: a public scissors sample,
+real rock, paper and scissors images, an unsupported gesture, no hand,
+multiple hands, and a generated blank image.
+
+The integration checks verify gesture-specific confidence thresholds,
+correct game outcomes, result polling, game history, statistics,
+database persistence and removal of stored image bytes.
 
 ```bash
 export COMPOSE_PROJECT_NAME=monkeymoves-check WEB_PORT=18080 MONGO_DB=monkeymoves_check
@@ -121,7 +126,8 @@ using `shasum -a 256 /tmp/victory.jpg` (macOS) or `sha256sum` (Linux), then:
 docker compose up --build --wait --wait-timeout 180
 docker compose cp integration/. web-app:/tmp/checks
 docker compose cp /tmp/victory.jpg web-app:/tmp/victory.jpg
-docker compose exec -T web-app python /tmp/checks/game_smoke_test.py run --image /tmp/victory.jpg
+docker compose cp machine-learning-client/tests/fixtures/. web-app:/tmp/gesture-fixtures
+docker compose exec -T web-app python /tmp/checks/game_smoke_test.py run --image /tmp/victory.jpg --fixtures /tmp/gesture-fixtures
 docker compose cp web-app:/tmp/game-results.json /tmp/game-results.json
 docker compose down
 docker compose up --wait --wait-timeout 180
