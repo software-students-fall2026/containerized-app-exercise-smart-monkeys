@@ -413,5 +413,3 @@ HTTP `503` indicates that the database is unavailable.
 - [Docker Setup and Integration Testing](docs/docker-setup.md)
 - [Linting Workflow](docs/lint-workflow.md)
 - [Original Project Instructions](instructions.md)
-
-
