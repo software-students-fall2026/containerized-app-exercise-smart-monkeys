@@ -58,7 +58,12 @@ Wait for `docker ps` to show the web container as healthy, then check
 retains its data when the containers are removed. If localhost port 5000 is busy,
 change only the host port in the mapping (for example `127.0.0.1:5001:5000`).
 
-This setup currently supports `/health` and `POST /api/rounds`.
+This standalone setup supports the game interface, health endpoint, image
+submission, round retrieval, game history, and statistics endpoints.
+However, without the ML worker, submitted rounds remain pending.
+Use the full three-container Docker Compose setup for complete gameplay.
+
+See the [API documentation](api.md) for endpoint details.
 
 View logs with `docker logs monkeymoves-web-dev`. To stop and remove these two
 containers and their network, preserving the database volume:
@@ -133,7 +138,11 @@ flow, includes timeout/error regression checks, and always removes its test volu
 The independent web/ML workflows enforce 80% coverage; the ML test command is
 explicit because the image now starts a persistent worker by default (#10).
 
-UI integration remains with its owner.
+The frontend is integrated with the Flask backend. Players can capture
+webcam images, submit game rounds, view recognition results, and access
+game history and statistics through the browser interface.
+
+See the [project README](../README.md) for gameplay instructions.
 
 ## Interrupted round recovery (#13)
 
