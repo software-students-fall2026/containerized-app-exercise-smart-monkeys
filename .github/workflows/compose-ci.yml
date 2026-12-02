@@ -31,11 +31,12 @@ jobs:
         run: |
           docker compose cp integration/. web-app:/tmp/checks
           docker compose cp /tmp/victory.jpg web-app:/tmp/victory.jpg
+          docker compose cp machine-learning-client/tests/fixtures/. web-app:/tmp/gesture-fixtures
           docker compose exec -T web-app python -m black --check /tmp/checks
           docker compose exec -T -e PYTHONPATH=/tmp/checks web-app python -m pylint --persistent=n --recursive=y /tmp/checks
           docker compose exec -T -e PYTHONPATH=/tmp/checks web-app python -m pytest -p no:cacheprovider /tmp/checks/tests
           docker compose exec -T web-app python /tmp/checks/check_persistence.py write "$GITHUB_RUN_ID"
-          docker compose exec -T web-app python /tmp/checks/game_smoke_test.py run --image /tmp/victory.jpg
+          docker compose exec -T web-app python /tmp/checks/game_smoke_test.py run --image /tmp/victory.jpg --fixtures /tmp/gesture-fixtures
           docker compose cp web-app:/tmp/game-results.json /tmp/game-results.json
       - name: Recreate all containers and verify persisted results
         run: |
