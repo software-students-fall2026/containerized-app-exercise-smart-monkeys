@@ -409,6 +409,7 @@ HTTP `503` indicates that the database is unavailable.
 
 ## Additional Documentation
 
+- [REST API Documentation](docs/api.md)
 - [Docker Setup and Integration Testing](docs/docker-setup.md)
 - [Linting Workflow](docs/lint-workflow.md)
 - [Original Project Instructions](instructions.md)
