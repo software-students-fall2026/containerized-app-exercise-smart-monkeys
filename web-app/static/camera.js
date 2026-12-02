@@ -12,7 +12,6 @@ const ROUND_TIMEOUT_MS = 45000;
 const REQUEST_TIMEOUT_MS = 10000;
 
 const COUNTDOWN_INTERVAL_MS = 800;
-const SHOOT_DELAY_MS = 250;
 
 const demoMode =
     new URLSearchParams(window.location.search).get("demo") === "1";
@@ -193,7 +192,7 @@ async function playRound() {
         outcomeElement.textContent = "SHOOT!";
         cameraStatus.textContent = "Hold your gesture steady.";
 
-        await delay(SHOOT_DELAY_MS);
+        await delay(COUNTDOWN_INTERVAL_MS);
 
         const imageBlob = await captureGesture();
 
@@ -362,7 +361,6 @@ async function refreshDashboard() {
 
 // Submit exactly one captured frame for each game round.
 async function submitGesture(imageBlob) {
-    cameraStatus.textContent = "Submitting your gesture...";
 
     const formData = new FormData();
 
@@ -380,9 +378,6 @@ async function submitGesture(imageBlob) {
     if (!submission.id) {
         throw new Error("Server did not return a round ID.");
     }
-
-    cameraStatus.textContent =
-        "Waiting for the AI opponent...";
 
     let round;
 
@@ -448,18 +443,25 @@ function formatMove(move) {
 function renderRound(round) {
     outcomeElement.dataset.result = round.status === "completed" ? round.outcome || "" : "";
 
-    roundMessageElement.textContent =
-        `Round status: ${round.status || "unknown"}`;
+    if (["pending", "processing"].includes(round.status)) {
+        outcomeElement.textContent = "Analyzing...";
+        cameraStatus.textContent = "AI is analyzing your hand gesture...";
+        roundMessageElement.textContent =
+            "The AI is recognizing your gesture.";
+        return;
+    }
 
     if (round.status !== "completed") {
         playerMoveElement.textContent = "—";
-        computerMoveElement.textContent = "—";
+        computerMoveElement.textContent = "?";
 
         outcomeElement.textContent =
-            round.error || "Waiting for result...";
+            round.error || "Round unavailable";
 
-        confidenceElement.textContent =
-            "AI Confidence: —";
+        roundMessageElement.textContent =
+            "Please try again.";
+
+        confidenceElement.textContent = "AI Confidence: —";
 
         return;
     }
@@ -478,6 +480,9 @@ function renderRound(round) {
 
     outcomeElement.textContent =
         outcomes[round.outcome] || "Unknown result";
+
+    roundMessageElement.textContent =
+        "Round complete!";
 
     confidenceElement.textContent =
         typeof round.confidence === "number"
