@@ -473,9 +473,9 @@ function renderRound(round) {
         formatMove(round.computer_move);
 
     const outcomes = {
-        win: "🎉 You Win!",
-        loss: "😅 Computer Wins!",
-        draw: "🤝 It's a Draw!"
+        win: "You Win!",
+        loss: "Computer Wins!",
+        draw: "It's a Draw!"
     };
 
     outcomeElement.textContent =
