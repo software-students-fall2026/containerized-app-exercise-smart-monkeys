@@ -11,16 +11,15 @@ from pymongo.errors import ConnectionFailure
 from app import app, MAX_IMAGE_SIZE
 
 
-def test_health_success():
+def test_health_success(client):
     """Verify health response when MongoDB is available."""
     with patch("app.check_connection") as mock_check:
         mock_check.return_value = True
 
-        with app.test_client() as client:
-            response = client.get("/health")
+        response = client.get("/health")
 
-            assert response.status_code == 200
-            assert response.get_json() == {"status": "ok"}
+        assert response.status_code == 200
+        assert response.get_json() == {"status": "ok"}
 
         mock_check.assert_called_once_with()
 
@@ -39,13 +38,12 @@ def test_health_database_unavailable():
         mock_check.assert_called_once_with()
 
 
-def test_submit_round_missing_image():
+def test_submit_round_missing_image(client):
     """Reject requests without an image."""
-    with app.test_client() as client:
-        response = client.post("/api/rounds")
+    response = client.post("/api/rounds")
 
-        assert response.status_code == 400
-        assert response.get_json() == {"error": "Image is required"}
+    assert response.status_code == 400
+    assert response.get_json() == {"error": "Image is required"}
 
 
 def test_submit_round_empty_filename():
