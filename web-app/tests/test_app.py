@@ -396,3 +396,66 @@ def test_stats_database_failure():
 
         assert response.status_code == 503
         assert response.get_json() == {"error": "Database unavailable"}
+
+
+def test_game_homepage():
+    """Verify the interactive game interface loads correctly."""
+    with app.test_client() as client:
+        response = client.get("/")
+
+        assert response.status_code == 200
+        assert response.mimetype == "text/html"
+        assert b"MonkeyMoves" in response.data
+        assert b'id="webcam"' in response.data
+        assert b'id="start-camera"' in response.data
+        assert b'id="play-round"' in response.data
+        assert b'id="stop-camera"' in response.data
+        assert b'id="capture-canvas"' in response.data
+        assert b'id="capture-btn"' not in response.data
+        assert b'id="submit-gesture"' not in response.data
+
+        # The player should appear before the computer.
+        assert response.data.index(b'id="webcam"') < response.data.index(
+            b'id="computer-move"'
+        )
+
+
+def test_homepage_dashboard():
+    """Verify all required scoreboard and game elements exist."""
+    with app.test_client() as client:
+        response = client.get("/")
+
+        assert response.status_code == 200
+
+        for element_id in (
+            "player-move",
+            "computer-move",
+            "round-outcome",
+            "round-message",
+            "confidence",
+            "camera-status",
+            "stat-wins",
+            "stat-losses",
+            "stat-draws",
+            "stat-total",
+            "round-history",
+        ):
+            assert f'id="{element_id}"'.encode() in response.data
+
+
+def test_frontend_static_assets():
+    """Verify the game stylesheet and JavaScript are served."""
+    with app.test_client() as client:
+        homepage = client.get("/")
+        stylesheet = client.get("/static/style.css")
+        javascript = client.get("/static/camera.js")
+
+        assert b"/static/style.css" in homepage.data
+        assert b"/static/camera.js" in homepage.data
+
+        assert stylesheet.status_code == 200
+        assert javascript.status_code == 200
+
+        assert stylesheet.mimetype == "text/css"
+        assert b"playRound" in javascript.data
+        assert b"scaleX(-1)" in stylesheet.data

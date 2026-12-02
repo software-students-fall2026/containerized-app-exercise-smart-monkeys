@@ -1,12 +1,9 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>MonkeyMoves | Rock Paper Scissors</title>
-
     <link rel="stylesheet" href="/static/style.css">
     <script src="/static/camera.js" defer></script>
 </head>
@@ -14,37 +11,71 @@
 <body>
     <main>
         <header>
-            <h1>🐒 MonkeyMoves</h1>
-            <p>Challenge the computer with your hand gestures!</p>
+            <p class="eyebrow">PLAYER VS COMPUTER</p>
+            <h1>MonkeyMoves</h1>
+            <p>Rock. Paper. Scissors. May the best hand win.</p>
         </header>
 
-        <!-- Webcam and gesture capture -->
-        <section class="camera-section">
-            <h2>Play Rock, Paper, Scissors</h2>
+        <section class="score-grid" aria-label="Scoreboard">
+            <div class="score-item wins">
+                <strong id="stat-wins">—</strong>
+                <span>Wins</span>
+            </div>
+            <div class="score-item losses">
+                <strong id="stat-losses">—</strong>
+                <span>Losses</span>
+            </div>
+            <div class="score-item draws">
+                <strong id="stat-draws">—</strong>
+                <span>Draws</span>
+            </div>
+            <div class="score-item">
+                <strong id="stat-total">—</strong>
+                <span>Total</span>
+            </div>
+        </section>
 
-            <p id="camera-status" role="status" aria-live="polite">
-                Camera is not started.
-            </p>
+        <section class="camera-section" aria-label="Game arena">
+            <div class="arena">
+                <div class="arena-panel">
+                    <h2>You</h2>
+                    <div class="webcam-screen">
+                        <video
+                            id="webcam"
+                            autoplay
+                            playsinline
+                            muted
+                            aria-label="Live webcam preview">
+                        </video>
+                    </div>
+                    <p id="player-move">Waiting for your move</p>
+                </div>
 
-            <video
-                id="webcam"
-                autoplay
-                playsinline
-                muted
-                aria-label="Live webcam preview">
-            </video>
+                <div class="arena-panel">
+                    <h2>Computer</h2>
+                    <div class="opponent-screen">
+                        <strong id="computer-move">?</strong>
+                    </div>
+                    <p>Computer opponent</p>
+                </div>
+            </div>
+
+            <div class="result-panel">
+                <div id="round-outcome" class="outcome"
+                     role="status" aria-live="polite">
+                    Ready to play?
+                </div>
+                <p id="round-message">Start your camera to begin.</p>
+                <p id="confidence">AI Confidence: —</p>
+            </div>
 
             <div class="camera-controls">
                 <button id="start-camera" type="button">
                     Start Camera
                 </button>
 
-                <button id="capture-btn" type="button" disabled>
-                    Capture Gesture
-                </button>
-
-                <button id="submit-gesture" type="button" disabled>
-                    Submit Gesture
+                <button id="play-round" type="button" disabled>
+                    Play Round
                 </button>
 
                 <button id="stop-camera" type="button" disabled>
@@ -52,82 +83,25 @@
                 </button>
             </div>
 
-            <h3>Captured Image</h3>
+            <p id="camera-status" role="status" aria-live="polite">
+                Camera is not started.
+            </p>
 
-            <img
-                id="captured-image"
-                alt="Your captured hand gesture"
-                hidden>
+            <p class="game-tip">
+                Keep one complete hand visible and wait for SHOOT!
+            </p>
 
             <canvas id="capture-canvas" hidden></canvas>
         </section>
 
-        <!-- Latest round -->
-        <section class="dashboard" aria-label="Game dashboard">
-            <div class="dashboard-panel">
-                <h2>🏆 Latest Round</h2>
-
-                <p id="round-message" role="status" aria-live="polite">
-                    No round played yet.
-                </p>
-
-                <div class="moves">
-                    <div class="move-card">
-                        <span>Your Move</span>
-                        <strong id="player-move">—</strong>
-                    </div>
-
-                    <div class="versus">VS</div>
-
-                    <div class="move-card">
-                        <span>Computer Move</span>
-                        <strong id="computer-move">—</strong>
-                    </div>
-                </div>
-
-                <div id="round-outcome" class="outcome">
-                    Waiting for a game
-                </div>
-
-                <p id="confidence">AI Confidence: —</p>
-            </div>
-
-            <!-- Scoreboard -->
-            <div class="dashboard-panel">
-                <h2>📊 Scoreboard</h2>
-
-                <div class="score-grid">
-                    <div class="score-item">
-                        <strong id="stat-wins">—</strong>
-                        <span>Wins</span>
-                    </div>
-
-                    <div class="score-item">
-                        <strong id="stat-losses">—</strong>
-                        <span>Losses</span>
-                    </div>
-
-                    <div class="score-item">
-                        <strong id="stat-draws">—</strong>
-                        <span>Draws</span>
-                    </div>
-
-                    <div class="score-item">
-                        <strong id="stat-total">—</strong>
-                        <span>Total</span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Game history -->
-            <div class="dashboard-panel history-panel">
-                <h2>📜 Game History</h2>
-
-                <ul id="round-history" class="history-list">
-                    <li>No rounds played yet.</li>
-                </ul>
-            </div>
+        <section class="dashboard-panel history-panel">
+            <h2>Game History</h2>
+            <ul id="round-history" class="history-list">
+                <li>No rounds played yet.</li>
+            </ul>
         </section>
+
+        <footer>Powered by MediaPipe · Flask · MongoDB</footer>
     </main>
 </body>
 </html>
