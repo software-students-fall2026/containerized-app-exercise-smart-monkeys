@@ -15,11 +15,11 @@ This project was developed by Team Smart Monkeys for the NYU Software Engineerin
 
 | Team Member | Contribution |
 | --- | --- |
-| [Rayyan](https://github.com/RayyanAhmed21) | Machine learning and game logic |
-| [Biniam](https://github.com/BTSM10) | MongoDB integration and ML worker |
-| [Rwan](https://github.com/rz3007) | Flask backend, REST APIs, and testing |
-| [Bereket](https://github.com/Bereket-454) | Frontend and webcam integration |
-| [Abel](https://github.com/Abel200595) | Docker infrastructure and CI workflows |
+| [Rayyan](https://github.com/RayyanAhmed21) | Machine learning, game logic, interactive gameplay, reliability and integration testing |
+| [Biniam](https://github.com/BTSM10) | MongoDB integration, ML worker, database reliability and interrupted-round recovery |
+| [Rwan](https://github.com/rz3007) | Flask backend, REST APIs, automated testing and project documentation |
+| [Bereket](https://github.com/Bereket-454) | Frontend interface, webcam functionality and dashboard integration |
+| [Abel](https://github.com/Abel200595) | Docker infrastructure, continuous integration, container testing and persistence verification |
 
 ## Features
 
@@ -167,6 +167,22 @@ If port 5000 is already in use, change `WEB_PORT` in `.env` to an available port
 9. Click **Stop Camera** when finished.
 
 Use good lighting and keep your hand fully visible for better recognition.
+
+## Gesture Recognition
+
+MonkeyMoves uses MediaPipe's gesture recognition model to classify hand gestures.
+
+| Gesture | MediaPipe Category | Minimum Confidence |
+| --- | --- | ---: |
+| Rock | Closed_Fist | 70% |
+| Paper | Open_Palm | 50% |
+| Scissors | Victory | 70% |
+
+Paper uses a separately calibrated confidence threshold to improve recognition during gameplay.
+
+A round is rejected when no valid gesture is detected, multiple hands are visible, or recognition confidence falls below the required threshold.
+
+Invalid rounds are recorded in game history but do not affect the scoreboard.
 
 ## Database Setup and Persistence
 

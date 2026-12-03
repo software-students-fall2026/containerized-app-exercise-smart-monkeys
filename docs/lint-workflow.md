@@ -37,8 +37,13 @@ Do not interpret an empty-subsystem skip as passing application validation.
 
 This workflow handles lint only. The separate `web-ci.yml` and `ml-ci.yml`
 workflows build their subsystem images and enforce independent 80% coverage
-gates. The ML workflow also loads the actual downloaded model. Full worker
-runtime and three-service Compose integration remain separate tasks.
+gates. The ML workflow also loads the actual downloaded model. The separate
+compose-ci.yml workflow verifies full three-container operation,
+real gesture recognition, database persistence and interrupted-round
+recovery.
+
+All three workflows complement the lint workflow by verifying application
+functionality in addition to formatting and static code quality.
 
 ## Validation of this change
 
